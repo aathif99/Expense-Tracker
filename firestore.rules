@@ -1,0 +1,54 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    /**
+     * Helper Function: Check if the user is authenticated
+     */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    /**
+     * Helper Function: Check if the user has the "admin" role
+     * Reads the requesting user's document in the "users" collection
+     * and evaluates if the "role" field is equal to "admin".
+     */
+    function isAdmin() {
+      return isSignedIn() && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    /**
+     * Rules for the "users" Collection
+     */
+    match /users/{userId} {
+      // Allows a user to create their own profile document during signup
+      allow create: if isSignedIn() && request.auth.uid == userId;
+      
+      // Allows a user to read their own profile, or an Admin to read all profiles
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      
+      // Allows users or Admins to update user profiles (Deletes not allowed in this system)
+      allow update: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    /**
+     * Rules for the "expenses" Collection
+     */
+    match /expenses/{expenseId} {
+      // Create: Signed-in users can create expenses where the "userId" field matches their Auth UID
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      
+      // Read: Users can read their own expenses, while Admins can read all expenses in the collection
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      
+      // Update: Users can modify their own expenses. Admins do not edit user transactions
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid;
+      
+      // Delete: Users can delete their own expenses, while Admins can delete any expense in the system
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+  }
+}
